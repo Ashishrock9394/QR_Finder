@@ -5,7 +5,7 @@ import { useNavigate } from 'react-router-dom'; // Add this import for navigatio
 
 const AuthContext = createContext();
 
-axios.defaults.baseURL = "http://127.0.0.1:8000";
+axios.defaults.baseURL = import.meta.env.VITE_API_URL;
 axios.defaults.headers.common['Content-Type'] = 'application/json';
 
 export const AuthProvider = ({ children }) => {
