@@ -103,12 +103,28 @@ class QRCodeRegistrationFlowTest extends TestCase
             ->assertJsonPath('data.visitor_name', 'Finder Name')
             ->assertJsonPath('data.ip_address', '198.51.100.44');
 
+        $this->assertDatabaseHas('notifications', [
+            'user_id' => $owner->id,
+            'title' => 'New recovery report for an item',
+            'message' => 'Finder Name (5557654321) offered to help return Travel bag. Details: Found near the library entrance and can return it this evening.',
+            'is_read' => false,
+        ]);
+
         $this->actingAs($owner, 'sanctum')
             ->getJson("/api/qr-codes/{$item->id}/recovery-logs")
             ->assertOk()
             ->assertJsonCount(1)
             ->assertJsonPath('0.visitor_phone', '5557654321')
             ->assertJsonPath('0.ip_address', '198.51.100.44');
+
+        $this->getJson('/api/notifications')
+            ->assertOk()
+            ->assertJsonCount(1)
+            ->assertJsonPath('0.title', 'New recovery report for an item')
+            ->assertJsonPath('0.message', 'Finder Name (5557654321) offered to help return Travel bag. Details: Found near the library entrance and can return it this evening.');
+        $this->getJson('/api/notifications/unread-count')
+            ->assertOk()
+            ->assertJson(['count' => 1]);
 
         $this->getJson("/api/qr-codes/public/view/{$item->qr_code}")
             ->assertOk()
@@ -142,5 +158,6 @@ class QRCodeRegistrationFlowTest extends TestCase
             ->assertForbidden();
 
         $this->assertDatabaseCount('recovery_logs', 0);
+        $this->assertDatabaseCount('notifications', 0);
     }
 }

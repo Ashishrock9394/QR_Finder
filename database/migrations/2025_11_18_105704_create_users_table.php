@@ -1,4 +1,5 @@
 <?php
+
 // database/migrations/2024_01_01_000001_create_users_table.php
 
 use Illuminate\Database\Migrations\Migration;
@@ -14,6 +15,7 @@ return new class extends Migration
             $table->string('name');
             $table->string('mobile')->nullable();
             $table->string('email')->unique();
+            $table->string('profile_image')->nullable();
             $table->string('password');
             $table->enum('role', ['admin', 'agent', 'user'])->default('user');
             $table->enum('status', ['active', 'pending', 'rejected'])->default('pending');

@@ -70,8 +70,12 @@ export const AuthProvider = ({ children }) => {
         navigate('/login');
     };
 
+    const updateUser = (updatedUser) => {
+        setUser(updatedUser);
+    };
+
     return (
-        <AuthContext.Provider value={{ user, loading, login, register, logout, verifyOTP }}>
+        <AuthContext.Provider value={{ user, loading, login, register, logout, verifyOTP, updateUser }}>
             {children}
         </AuthContext.Provider>
     );

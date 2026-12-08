@@ -12,11 +12,13 @@ const ViewQRCode = () => {
     const [recoveryErrors, setRecoveryErrors] = useState({});
     const [recoverySubmitting, setRecoverySubmitting] = useState(false);
     const [recoverySubmitted, setRecoverySubmitted] = useState(false);
+    const [recoveryConfirmation, setRecoveryConfirmation] = useState('');
 
     useEffect(() => {
         setLoading(true);
         setError(null);
         setRecoverySubmitted(false);
+        setRecoveryConfirmation('');
         setRecoveryErrors({});
         fetchQRData();
     }, [qrCode]);
@@ -52,10 +54,11 @@ const ViewQRCode = () => {
         setRecoveryErrors({});
 
         try {
-            await axios.post(
+            const { data } = await axios.post(
                 `/api/qr-codes/public/${encodeURIComponent(qrCode)}/recovery-logs`,
                 recoveryForm
             );
+            setRecoveryConfirmation(data.message);
             setRecoverySubmitted(true);
             setRecoveryForm({ name: '', contact_phone: '', details: '' });
         } catch (submitError) {
@@ -350,7 +353,7 @@ const ViewQRCode = () => {
                                 {recoverySubmitted ? (
                                     <div className="alert alert-success mb-0" role="status">
                                         <i className="bi bi-check-circle me-2" />
-                                        Thank you. Your recovery details have been shared with the owner.
+                                        {recoveryConfirmation}
                                     </div>
                                 ) : (
                                     <form onSubmit={submitRecoveryLog}>

@@ -3,10 +3,14 @@ import React, { useState, useEffect } from 'react';
 import Swal from 'sweetalert2';
 import { useAuth } from '../../context/AuthContext';
 import axios from 'axios';
-import Loader from '../Layout/Loader';
+
+const storageUrl = (path) => (path?.startsWith('http') ? path : `/storage/${path}`);
 
 const UserProfile = () => {
-    const { user } = useAuth();
+    const { user, updateUser } = useAuth();
+    const [profileImage, setProfileImage] = useState(null);
+    const [profileImagePreview, setProfileImagePreview] = useState('');
+    const [profileErrors, setProfileErrors] = useState({});
     const [formData, setFormData] = useState({
         name: '',
         email: '',
@@ -30,23 +34,54 @@ const UserProfile = () => {
         }
     }, [user]);
 
+    useEffect(() => {
+        if (!profileImage) {
+            setProfileImagePreview(user?.profile_image ? storageUrl(user.profile_image) : '');
+            return undefined;
+        }
+
+        const previewUrl = URL.createObjectURL(profileImage);
+        setProfileImagePreview(previewUrl);
+
+        return () => URL.revokeObjectURL(previewUrl);
+    }, [profileImage, user?.profile_image]);
+
     const handleChange = (e) => {
         setFormData({
             ...formData,
             [e.target.name]: e.target.value
         });
+        setProfileErrors((current) => ({ ...current, [e.target.name]: undefined }));
+    };
+
+    const handleProfileImageChange = (event) => {
+        const file = event.target.files?.[0] || null;
+        event.target.value = '';
+        setProfileImage(file);
+        setProfileErrors((current) => ({ ...current, profile_image: undefined }));
     };
 
     const handleProfileUpdate = async (e) => {
         e.preventDefault();
         setLoading(true);
+        setProfileErrors({});
 
         try {
-            await axios.put('/api/user/profile', {
-                name: formData.name,
-                email: formData.email,
-                mobile: formData.mobile
+            const profileData = new FormData();
+            profileData.append('_method', 'PUT');
+            profileData.append('name', formData.name);
+            profileData.append('email', formData.email);
+            profileData.append('mobile', formData.mobile);
+
+            if (profileImage) {
+                profileData.append('profile_image', profileImage);
+            }
+
+            const { data } = await axios.post('/api/user/profile', profileData, {
+                headers: { 'Content-Type': 'multipart/form-data' },
             });
+            updateUser(data.user);
+            setProfileImage(null);
 
             Swal.fire({
                 icon: 'success',
@@ -58,10 +93,14 @@ const UserProfile = () => {
             });
 
         } catch (error) {
+            const validationErrors = error.response?.data?.errors || {};
+            setProfileErrors(validationErrors);
             Swal.fire({
                 icon: 'error',
                 title: 'Oops...',
-                text: 'Error updating profile. Please try again.',
+                text: Object.values(validationErrors).flat().join('\n')
+                    || error.response?.data?.message
+                    || 'Error updating profile. Please try again.',
                 showConfirmButton: true,
                 timer: 2000,
                 allowOutsideClick: false
@@ -155,38 +194,75 @@ const UserProfile = () => {
                         </div>
                         <div className="card-body">
                             <form onSubmit={handleProfileUpdate}>
+                                <div className="d-flex align-items-center gap-3 mb-4">
+                                    {profileImagePreview ? (
+                                        <img
+                                            src={profileImagePreview}
+                                            alt="Profile preview"
+                                            className="rounded-circle border"
+                                            width="96"
+                                            height="96"
+                                            style={{ objectFit: 'cover' }}
+                                        />
+                                    ) : (
+                                        <div
+                                            className="rounded-circle bg-light border d-flex align-items-center justify-content-center"
+                                            style={{ width: 96, height: 96 }}
+                                        >
+                                            <i className="bi bi-person fs-1 text-secondary" />
+                                        </div>
+                                    )}
+                                    <div className="flex-grow-1">
+                                        <label htmlFor="profile-image" className="form-label">Profile photo</label>
+                                        <input
+                                            id="profile-image"
+                                            type="file"
+                                            accept="image/jpeg,image/png,image/webp"
+                                            className={`form-control ${profileErrors.profile_image ? 'is-invalid' : ''}`}
+                                            onChange={handleProfileImageChange}
+                                        />
+                                        <div className="form-text">JPG, PNG, or WEBP up to 2 MB.</div>
+                                        {profileErrors.profile_image && <div className="invalid-feedback d-block">{profileErrors.profile_image[0]}</div>}
+                                    </div>
+                                </div>
                                 <div className="mb-3">
-                                    <label className="form-label">Full Name</label>
+                                    <label htmlFor="profile-name" className="form-label">Full Name</label>
                                     <input 
+                                        id="profile-name"
                                         type="text" 
-                                        className="form-control"
+                                        className={`form-control ${profileErrors.name ? 'is-invalid' : ''}`}
                                         name="name"
                                         value={formData.name}
                                         onChange={handleChange}
                                         required
                                     />
+                                    {profileErrors.name && <div className="invalid-feedback">{profileErrors.name[0]}</div>}
                                 </div>
                                 <div className="mb-3">
-                                    <label className="form-label">Email Address</label>
+                                    <label htmlFor="profile-email" className="form-label">Email Address</label>
                                     <input 
+                                        id="profile-email"
                                         type="email" 
-                                        className="form-control"
+                                        className={`form-control ${profileErrors.email ? 'is-invalid' : ''}`}
                                         name="email"
                                         value={formData.email}
                                         onChange={handleChange}
                                         required
                                     />
+                                    {profileErrors.email && <div className="invalid-feedback">{profileErrors.email[0]}</div>}
                                 </div>
                                 <div className="mb-4">
-                                    <label className="form-label">Mobile Number</label>
+                                    <label htmlFor="profile-mobile" className="form-label">Mobile Number</label>
                                     <input 
+                                        id="profile-mobile"
                                         type="tel" 
-                                        className="form-control"
+                                        className={`form-control ${profileErrors.mobile ? 'is-invalid' : ''}`}
                                         name="mobile"
                                         value={formData.mobile}
                                         onChange={handleChange}
                                         placeholder="Optional"
                                     />
+                                    {profileErrors.mobile && <div className="invalid-feedback">{profileErrors.mobile[0]}</div>}
                                 </div>
                                 <button 
                                     type="submit" 

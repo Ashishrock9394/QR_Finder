@@ -1,32 +1,44 @@
 <?php
+
 // app/Http/Controllers/UserController.php
+
 namespace App\Http\Controllers;
 
-use App\Models\User;
+use App\Http\Requests\UpdateUserProfileRequest;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\Validator;
 
 class UserController extends Controller
 {
-    public function updateProfile(Request $request)
+    public function updateProfile(UpdateUserProfileRequest $request): JsonResponse
     {
-        $user = Auth::user();
+        $user = $request->user();
+        $validated = $request->validated();
+        $profileImage = $validated['profile_image'] ?? null;
+        unset($validated['profile_image']);
 
-        $validator = Validator::make($request->all(), [
-            'name' => 'required|string|max:255',
-            'email' => 'required|email|unique:users,email,' . $user->id,
-            'mobile' => 'nullable|string'
-        ]);
+        if ($profileImage) {
+            $profileImagePath = $profileImage->store('profile-images', 'public');
 
-        if ($validator->fails()) {
-            return response()->json(['errors' => $validator->errors()], 422);
+            if (! $profileImagePath) {
+                throw new \RuntimeException('Unable to store the profile image.');
+            }
+
+            $previousProfileImagePath = $user->profile_image;
+            $validated['profile_image'] = $profileImagePath;
         }
 
-        $user->update($request->only('name', 'email', 'mobile'));
+        $user->update($validated);
 
-        return response()->json(['message' => 'Profile updated successfully', 'user' => $user]);
+        if (isset($profileImagePath) && $previousProfileImagePath) {
+            Storage::disk('public')->delete($previousProfileImagePath);
+        }
+
+        return response()->json(['message' => 'Profile updated successfully', 'user' => $user->fresh()]);
     }
 
     public function updatePassword(Request $request)
@@ -42,12 +54,12 @@ class UserController extends Controller
 
         $user = Auth::user();
 
-        if (!Hash::check($request->current_password, $user->password)) {
+        if (! Hash::check($request->current_password, $user->password)) {
             return response()->json(['error' => 'Current password is incorrect'], 422);
         }
 
         $user->update([
-            'password' => Hash::make($request->new_password)
+            'password' => Hash::make($request->new_password),
         ]);
 
         return response()->json(['message' => 'Password updated successfully']);

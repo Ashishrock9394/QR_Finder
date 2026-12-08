@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import axios from 'axios';
@@ -8,28 +8,81 @@ const Navbar = () => {
     const [notifications, setNotifications] = useState([]);
     const [showNotifications, setShowNotifications] = useState(false);
     const [unreadCount, setUnreadCount] = useState(0);
+    const [notificationError, setNotificationError] = useState('');
     const [searchTerm, setSearchTerm] = useState('');
     const navigate = useNavigate();
 
-    useEffect(() => {
-        if (user) {
-            fetchUnreadCount();
-            fetchNotifications();
-        }
-    }, [user]);
-
-    const fetchUnreadCount = async () => {
+    const fetchUnreadCount = useCallback(async () => {
         try {
             const res = await axios.get('/api/notifications/unread-count');
             setUnreadCount(res.data.count);
-        } catch (e) {}
-    };
+        } catch (error) {
+            console.error('Could not load unread notification count:', error);
+        }
+    }, []);
 
-    const fetchNotifications = async () => {
+    const fetchNotifications = useCallback(async () => {
         try {
             const res = await axios.get('/api/notifications');
             setNotifications(res.data);
-        } catch (e) {}
+            setNotificationError('');
+        } catch (error) {
+            console.error('Could not load notifications:', error);
+            setNotificationError('Notifications could not be loaded. Please try again.');
+        }
+    }, []);
+
+    useEffect(() => {
+        if (!user) {
+            setNotifications([]);
+            setUnreadCount(0);
+            return undefined;
+        }
+
+        fetchUnreadCount();
+        fetchNotifications();
+
+        const intervalId = window.setInterval(fetchUnreadCount, 30000);
+
+        return () => window.clearInterval(intervalId);
+    }, [user, fetchUnreadCount, fetchNotifications]);
+
+    const toggleNotifications = () => {
+        const willShowNotifications = !showNotifications;
+        setShowNotifications(willShowNotifications);
+
+        if (willShowNotifications) {
+            fetchNotifications();
+            fetchUnreadCount();
+        }
+    };
+
+    const markNotificationAsRead = async (notification) => {
+        if (notification.is_read) {
+            return;
+        }
+
+        try {
+            await axios.post(`/api/notifications/${notification.id}/read`);
+            setNotifications((current) => current.map((item) => (
+                item.id === notification.id ? { ...item, is_read: true } : item
+            )));
+            setUnreadCount((current) => Math.max(0, current - 1));
+        } catch (error) {
+            console.error('Could not mark notification as read:', error);
+            setNotificationError('This notification could not be marked as read.');
+        }
+    };
+
+    const markAllNotificationsAsRead = async () => {
+        try {
+            await axios.post('/api/notifications/read-all');
+            setNotifications((current) => current.map((notification) => ({ ...notification, is_read: true })));
+            setUnreadCount(0);
+        } catch (error) {
+            console.error('Could not mark notifications as read:', error);
+            setNotificationError('Notifications could not be marked as read.');
+        }
     };
 
     const handleLogout = () => {
@@ -158,14 +211,56 @@ const Navbar = () => {
 
                         {/* NOTIFICATIONS */}
                         {user && (
-                            <button className="btn btn-sm btn-outline-light position-relative">
-                                <i className="bi bi-bell"></i>
-                                {unreadCount > 0 && (
-                                    <span className="badge bg-danger position-absolute top-0 start-100 translate-middle">
-                                        {unreadCount}
-                                    </span>
+                            <div className="dropdown">
+                                <button
+                                    type="button"
+                                    className="btn btn-sm btn-outline-light position-relative"
+                                    onClick={toggleNotifications}
+                                    aria-label="Notifications"
+                                    aria-expanded={showNotifications}
+                                >
+                                    <i className="bi bi-bell"></i>
+                                    {unreadCount > 0 && (
+                                        <span className="badge bg-danger position-absolute top-0 start-100 translate-middle">
+                                            {unreadCount}
+                                        </span>
+                                    )}
+                                </button>
+                                {showNotifications && (
+                                    <div
+                                        className="dropdown-menu dropdown-menu-end show shadow p-0"
+                                        style={{ display: 'block', width: 'min(90vw, 360px)', maxHeight: '70vh', overflowY: 'auto' }}
+                                    >
+                                        <div className="d-flex align-items-center justify-content-between gap-2 border-bottom px-3 py-2">
+                                            <strong>Notifications</strong>
+                                            {unreadCount > 0 && (
+                                                <button type="button" className="btn btn-sm btn-link p-0" onClick={markAllNotificationsAsRead}>
+                                                    Mark all read
+                                                </button>
+                                            )}
+                                        </div>
+                                        {notificationError && <p className="alert alert-danger m-2 p-2 small">{notificationError}</p>}
+                                        {notifications.length === 0 ? (
+                                            <p className="text-muted small p-3 mb-0">No notifications yet.</p>
+                                        ) : (
+                                            notifications.map((notification) => (
+                                                <button
+                                                    key={notification.id}
+                                                    type="button"
+                                                    className={`dropdown-item text-wrap text-start px-3 py-2 ${notification.is_read ? '' : 'bg-light'}`}
+                                                    onClick={() => markNotificationAsRead(notification)}
+                                                >
+                                                    <strong className="d-block">{notification.title}</strong>
+                                                    <span className="small">{notification.message}</span>
+                                                    <time className="d-block text-muted mt-1" dateTime={notification.created_at}>
+                                                        {new Date(notification.created_at).toLocaleString()}
+                                                    </time>
+                                                </button>
+                                            ))
+                                        )}
+                                    </div>
                                 )}
-                            </button>
+                            </div>
                         )}
 
                         {/* USER */}
@@ -175,11 +270,29 @@ const Navbar = () => {
                                     className="btn btn-sm btn-light dropdown-toggle d-flex align-items-center"
                                     data-bs-toggle="dropdown"
                                 >
-                                    <i className="bi bi-person-circle me-2"></i>
+                                    {user.profile_image ? (
+                                        <img
+                                            src={user.profile_image.startsWith('http') ? user.profile_image : `/storage/${user.profile_image}`}
+                                            alt=""
+                                            className="rounded-circle me-2"
+                                            width="28"
+                                            height="28"
+                                            style={{ objectFit: 'cover' }}
+                                        />
+                                    ) : (
+                                        <i className="bi bi-person-circle me-2"></i>
+                                    )}
                                     <span className="d-none d-md-inline">{user.name}</span>
                                 </button>
 
                                 <ul className="dropdown-menu dropdown-menu-end text-center shadow dropdown-fit">
+                                    <li>
+                                        <Link className="dropdown-item px-2" to="/profile">
+                                            <i className="bi bi-person-gear me-1"></i>
+                                            Edit Profile
+                                        </Link>
+                                    </li>
+                                    <li><hr className="dropdown-divider my-1" /></li>
                                     <li>
                                         <button className="dropdown-item text-danger px-2" onClick={handleLogout}>
                                             <i className="bi bi-box-arrow-right me-1"></i>

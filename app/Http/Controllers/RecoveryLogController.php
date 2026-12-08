@@ -8,6 +8,7 @@ use App\Models\RecoveryLog;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
 
 class RecoveryLogController extends Controller
 {
@@ -20,17 +21,31 @@ class RecoveryLogController extends Controller
             return response()->json(['message' => 'Item owners do not need to submit a recovery report.'], 403);
         }
 
-        $recoveryLog = RecoveryLog::create([
-            'qr_code_id' => $qrCode->id,
-            'visitor_user_id' => $visitor?->id,
-            'visitor_name' => $request->validated('name'),
-            'visitor_phone' => $request->validated('contact_phone'),
-            'details' => $request->validated('details'),
-            'ip_address' => $request->ip(),
-        ]);
+        $validated = $request->validated();
+        $recoveryLog = DB::transaction(function () use ($qrCode, $visitor, $validated, $request): RecoveryLog {
+            $recoveryLog = $qrCode->recoveryLogs()->create([
+                'visitor_user_id' => $visitor?->id,
+                'visitor_name' => $validated['name'],
+                'visitor_phone' => $validated['contact_phone'],
+                'details' => $validated['details'],
+                'ip_address' => $request->ip(),
+            ]);
+
+            if ($qrCode->user) {
+                $qrCode->user->notifications()->create([
+                    'title' => 'New recovery report for an item',
+                    'message' => "{$validated['name']} ({$validated['contact_phone']}) offered to help return {$qrCode->item_name}. Details: {$validated['details']}",
+                    'type' => 'info',
+                ]);
+            }
+
+            return $recoveryLog;
+        });
 
         return response()->json([
-            'message' => 'Thank you. The owner has been notified of your recovery information.',
+            'message' => $qrCode->user_id
+                ? 'Thank you. The owner has been notified of your recovery information.'
+                : 'Thank you. Your recovery information has been saved, but this item is not linked to an owner.',
             'data' => $recoveryLog,
         ], 201);
     }
